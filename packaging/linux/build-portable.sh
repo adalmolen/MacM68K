@@ -19,11 +19,11 @@ for pair in x86_64:x86_64 aarch64:arm64; do
   printf 'libdir=%s\nName: alsa\nDescription: stub\nVersion: 1.2\nLibs: -L${libdir} -lasound\nCflags:\n' "$STUB/$a" > "$STUB/$a/alsa.pc"
   rustup target add $a-unknown-linux-gnu
   PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_LIBDIR="$STUB/$a" PKG_CONFIG_PATH= \
-    cargo zigbuild --release --bin pc5x86 --target $a-unknown-linux-gnu.2.17
-  d="dist/pc5x86-linux-$name"
+    cargo zigbuild --release --bin macm68k --target $a-unknown-linux-gnu.2.17
+  d="dist/macm68k-linux-$name"
   mkdir -p "$d"
-  cp target/$a-unknown-linux-gnu/release/pc5x86 "$d/pc5x86"
+  cp target/$a-unknown-linux-gnu/release/macm68k "$d/macm68k"
   cp README.md "$d/MANUAL.md"
   cp LICENSE THIRD_PARTY.md "$d/"
-  tar -C dist -czf "dist/pc5x86-linux-$name.tar.gz" "pc5x86-linux-$name"
+  tar -C dist -czf "dist/macm68k-linux-$name.tar.gz" "macm68k-linux-$name"
 done

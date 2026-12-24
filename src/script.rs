@@ -1,6 +1,8 @@
 //! Headless runs driven from the command line, used for testing.
 //!
-//!     --at SECONDS:ACTION
+//! ```text
+//! --at SECONDS:ACTION
+//! ```
 //!
 //! Actions: `type TEXT` (^ = Return), `cmd C` (Command key), `key CODE`,
 //! `move X,Y`, `click X,Y`, `double X,Y`, `drag X,Y,X,Y`, `shot FILE`,
