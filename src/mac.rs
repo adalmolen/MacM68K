@@ -1,6 +1,7 @@
 //! The Macintosh IIci: address decoding, device timing and the main loop.
 
 use crate::cpu::{Bus, BusError, Cpu, Model};
+use crate::disk::{self, Drives};
 use crate::dev::{VIA_HZ, adb::Adb, asc, asc::Asc, rbv::Rbv, rtc::Rtc, scc::Scc, scsi::Scsi, via, via::Via};
 
 pub const WIDTH: usize = 640;
@@ -41,6 +42,7 @@ pub struct Hw {
     pub frames: u64,
     pub audio: Vec<[i16; 2]>,
     pub irq: u8,
+    pub drives: Drives,
     pub trace: bool,
 }
 
@@ -81,6 +83,7 @@ impl Hw {
             frames: 0,
             audio: vec![],
             irq: 0,
+            drives: Drives::new(),
             trace: std::env::var_os("MACM68K_TRACE_IO").is_some(),
         }
     }
@@ -330,6 +333,7 @@ impl Bus for Hw {
         Ok(())
     }
     fn reset(&mut self) {
+        self.drives.machine_reset();
         self.overlay = true;
         self.via.ier = 0;
         self.via.ifr = 0;
@@ -350,7 +354,7 @@ pub struct Mac {
 }
 
 impl Mac {
-    pub fn new(rom: Vec<u8>, ram_mb: u32) -> Result<Self, String> {
+    pub fn new(mut rom: Vec<u8>, ram_mb: u32) -> Result<Self, String> {
         if rom.len() != ROM_SIZE {
             return Err(format!("The ROM must be 512 KB; this file has {} bytes.", rom.len()));
         }
@@ -358,6 +362,7 @@ impl Mac {
         if id != ROM_ID {
             return Err(format!("This is not the ROM of a Macintosh IIci (ID {id:08X} instead of {ROM_ID:08X})."));
         }
+        disk::patch_rom(&mut rom);
         let mut cpu = Cpu::new(Hw::new(rom, ram_mb), Model::M68030);
         cpu.reset();
         Ok(Mac { cpu, clock: 25_000_000, frac: 0 })
@@ -367,6 +372,13 @@ impl Mac {
     pub fn step(&mut self) {
         let before = self.cpu.cycles;
         self.cpu.step();
+        if self.cpu.service != 0 {
+            let n = std::mem::take(&mut self.cpu.service);
+            if self.cpu.bus.trace {
+                eprintln!("service {n}: d0 {:X} a0 {:X} a1 {:X}", self.cpu.d[0], self.cpu.a[0], self.cpu.a[1]);
+            }
+            self.cpu.disk_service(n);
+        }
         self.frac += (self.cpu.cycles - before) * VIA_HZ;
         if self.frac >= self.clock {
             self.cpu.bus.now += self.frac / self.clock;

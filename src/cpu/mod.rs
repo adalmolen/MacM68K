@@ -108,6 +108,8 @@ pub struct Cpu<B: Bus> {
     /// Bus cycle that a handler already completed in software (RTE with DF
     /// clear in the special status word); it is not run again.
     done: Option<Fault>,
+    /// Emulator service requested by an opcode 0x71nn (0 = none).
+    pub service: u8,
     /// Flow changed in this instruction (for trace-on-branch).
     pub(crate) jumped: bool,
 }
@@ -147,6 +149,7 @@ impl<B: Bus> Cpu<B> {
             fault: Fault::default(),
             ipc: 0,
             done: None,
+            service: 0,
             jumped: false,
         }
     }

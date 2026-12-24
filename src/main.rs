@@ -5,6 +5,14 @@ fn main() {
     let rom = std::fs::read(&args[0]).expect("cannot read the ROM");
     let secs: f64 = args.get(1).map_or(5.0, |s| s.parse().unwrap());
     let mut m = Mac::new(rom, 32).unwrap_or_else(|e| panic!("{e}"));
+    for f in &args[2.min(args.len())..] {
+        let img = macm68k::disk::Image::open(f.as_ref()).unwrap();
+        if img.blocks <= 2880 {
+            m.cpu.insert_floppy(0, img);
+        } else {
+            m.cpu.bus.drives.add_fixed(img);
+        }
+    }
     let step = (secs * 783_360.0 / 40.0) as u64;
     let hist = std::env::var_os("HIST").is_some();
     let mut ring = vec![];

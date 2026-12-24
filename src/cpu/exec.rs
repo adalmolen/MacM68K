@@ -338,6 +338,12 @@ impl<B: Bus> Cpu<B> {
             0x6 => self.branch(op),
             0x7 => {
                 if op & 0x100 != 0 {
+                    // Not a Motorola instruction: calls from the drivers that
+                    // the emulator placed in the ROM.
+                    if op >> 8 == 0x71 && self.peek_addr(self.ipc).is_some_and(|p| p >> 28 == 4) {
+                        self.service = op as u8;
+                        return Ok(());
+                    }
                     return Err(ILLEGAL);
                 }
                 let v = sext(op as u32, 1);
