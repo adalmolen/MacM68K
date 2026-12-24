@@ -5,6 +5,7 @@ fn run() -> Result<(), String> {
     let (mut rom, mut disks, mut at) = (None, vec![], vec![]);
     let (mut seconds, mut memory) = (60.0, 32);
     let mut dump = None;
+    let mut pram = vec![];
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or(format!("{a} needs a value"));
         match a.as_str() {
@@ -13,6 +14,12 @@ fn run() -> Result<(), String> {
             "--at" => at.push(value()?),
             "--seconds" => seconds = value()?.parse().map_err(|_| "bad number of seconds")?,
             "--memory" => memory = value()?.parse().map_err(|_| "bad amount of memory")?,
+            "--pram" => {
+                let v = value()?;
+                let (a, b) = v.split_once('=').ok_or("--pram needs ADDRESS=VALUE")?;
+                let hex = |s| u8::from_str_radix(s, 16).map_err(|_| format!("bad --pram {v}"));
+                pram.push((hex(a)?, hex(b)?));
+            }
             "--dump" => dump = Some(value()?),
             _ => return Err(format!("unknown option {a}")),
         }
@@ -20,6 +27,9 @@ fn run() -> Result<(), String> {
     let rom = rom.ok_or("--rom FILE is missing")?;
     let rom = std::fs::read(&rom).map_err(|e| format!("Cannot read {rom}: {e}"))?;
     let mut m = Mac::new(rom, memory)?;
+    for (a, b) in pram {
+        m.cpu.bus.rtc.pram[a as usize] = b;
+    }
     for d in &disks {
         let img = Image::open(d.as_ref())?;
         if img.blocks <= 2880 {

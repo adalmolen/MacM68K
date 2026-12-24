@@ -31,10 +31,26 @@ enum Target {
     Ignore,
 }
 
+/// Contents after the ROM's own defaults, with 256 colours switched on.
+/// Without a valid signature the ROM would start in black and white.
+const DEFAULTS: &[(u8, &[u8])] = &[
+    (0x01, &[0x80, 0x4F, 0x48]),
+    (0x08, &[0x13, 0x88, 0x00, 0xCC, 0x4E, 0x75, 0x4D, 0x63]),
+    (0x10, &[0xA8, 0x00, 0x01, 0x01, 0xCC, 0x0A, 0xCC, 0x0A]),
+    (0x1D, &[0x02, 0x63]),
+    (0x57, &[0x1F, 0x83, 0x86]),
+    (0x77, &[0x01, 0xFF, 0xFF, 0xFF, 0xDF]),
+    (0x81, &[0x86]),
+];
+
 impl Rtc {
     pub fn new() -> Self {
+        let mut pram = [0; 256];
+        for (at, bytes) in DEFAULTS {
+            pram[*at as usize..][..bytes.len()].copy_from_slice(bytes);
+        }
         Rtc {
-            pram: [0; 256],
+            pram,
             seconds: 0,
             dirty: false,
             protect: false,
