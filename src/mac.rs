@@ -356,6 +356,18 @@ impl Bus for Hw {
     }
 }
 
+/// Is this the ROM that the machine needs?
+pub fn check_rom(rom: &[u8]) -> Result<(), String> {
+    if rom.len() != ROM_SIZE {
+        return Err(format!("The ROM must be 512 KB; this file has {} bytes.", rom.len()));
+    }
+    let id = u32::from_be_bytes([rom[0], rom[1], rom[2], rom[3]]);
+    if id != ROM_ID {
+        return Err(format!("This is not the ROM of a Macintosh IIci (ID {id:08X} instead of {ROM_ID:08X})."));
+    }
+    Ok(())
+}
+
 pub struct Mac {
     pub cpu: Cpu<Hw>,
     /// Processor clock in Hz.
@@ -365,13 +377,7 @@ pub struct Mac {
 
 impl Mac {
     pub fn new(mut rom: Vec<u8>, ram_mb: u32) -> Result<Self, String> {
-        if rom.len() != ROM_SIZE {
-            return Err(format!("The ROM must be 512 KB; this file has {} bytes.", rom.len()));
-        }
-        let id = u32::from_be_bytes([rom[0], rom[1], rom[2], rom[3]]);
-        if id != ROM_ID {
-            return Err(format!("This is not the ROM of a Macintosh IIci (ID {id:08X} instead of {ROM_ID:08X})."));
-        }
+        check_rom(&rom)?;
         disk::patch_rom(&mut rom);
         let mut cpu = Cpu::new(Hw::new(rom, ram_mb), Model::M68030);
         // "WLSC" near the top of memory marks a warm start: the ROM then skips

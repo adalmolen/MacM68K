@@ -4,10 +4,10 @@
 //!
 //! Actions: `type TEXT` (^ = Return), `cmd C` (Command key), `key CODE`,
 //! `move X,Y`, `click X,Y`, `double X,Y`, `drag X,Y,X,Y`, `shot FILE`,
-//! `floppy FILE`.
+//! `floppy FILE`, `depth BITS`, `eject DRIVE`, `off`.
 
 use crate::dev::VIA_HZ;
-use crate::disk::Image;
+use crate::disk::{Image, Request};
 use crate::keymap;
 use crate::mac::Mac;
 use crate::png;
@@ -18,6 +18,7 @@ enum Do {
     Button(bool),
     Shot(String),
     Floppy(String),
+    Ask(Request),
 }
 
 pub struct Script {
@@ -83,6 +84,9 @@ impl Script {
                     }
                 }
                 "shot" => put(Do::Shot(arg.into()), 0),
+                "depth" => put(Do::Ask(Request::Depth(numbers(arg)?[0] as u16)), 0),
+                "eject" => put(Do::Ask(Request::Eject(numbers(arg)?[0] as usize & 1)), 0),
+                "off" => put(Do::Ask(Request::ShutDown), 0),
                 "floppy" => put(Do::Floppy(arg.into()), 0),
                 _ => return Err(format!("unknown action {verb:?}")),
             }
@@ -107,6 +111,7 @@ impl Script {
                     let (w, h) = m.size();
                     std::fs::write(&f, png::encode(&px, w, h)).map_err(|e| format!("{f}: {e}"))?;
                 }
+                Do::Ask(r) => m.cpu.bus.drives.request(r),
                 Do::Floppy(f) => m.cpu.insert_floppy(0, Image::open(f.as_ref())?),
             }
             m.cpu.bus.kick_adb();

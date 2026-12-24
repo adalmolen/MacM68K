@@ -2,6 +2,7 @@
 
 use crate::cpu::Cpu;
 use crate::mac::Hw;
+use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -27,6 +28,8 @@ pub struct Image {
     offset: u64,
     pub blocks: u32,
     pub read_only: bool,
+    /// Has a System Folder to start from.
+    bootable: bool,
 }
 
 impl Image {
@@ -54,7 +57,11 @@ impl Image {
         if size < 1024 || offset + size > len {
             return Err(format!("{shown} is not a usable disk image."));
         }
-        Ok(Image { path: path.into(), file, offset, blocks: (size / 512) as u32, read_only })
+        let mut img = Image { path: path.into(), file, offset, blocks: (size / 512) as u32, read_only, bootable: false };
+        // Boot blocks, and the folder that Mac OS starts from.
+        let mut b = [0; 1536];
+        img.bootable = img.read(0, &mut b).is_ok() && b[..2] == *b"LK" && b[0x400 + 92..][..4] != [0; 4];
+        Ok(img)
     }
 
     fn read(&mut self, pos: u64, buf: &mut [u8]) -> std::io::Result<()> {
@@ -80,6 +87,26 @@ pub struct Drive {
 #[derive(Default)]
 pub struct Drives {
     pub list: Vec<Drive>,
+    requests: VecDeque<Request>,
+    /// Disks that go into the drives as soon as Mac OS runs: the ROM ejects
+    /// every disk that it cannot start from.
+    later: [Option<Image>; 2],
+    /// Mac OS runs and polls the driver.
+    up: bool,
+    /// Outcome of the last request: 0 or a Mac OS error code.
+    pub result: Option<i16>,
+    /// Counts transfers, for the disk light.
+    pub activity: u32,
+}
+
+/// Work for the driver to do inside the Mac, at a moment that is safe.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Request {
+    /// Bits per pixel of the main screen.
+    Depth(u16),
+    /// Unmount and eject the disk in floppy drive 0 or 1.
+    Eject(usize),
+    ShutDown,
 }
 
 /// Put the replacement driver into the ROM without changing its checksum.
@@ -120,8 +147,20 @@ impl Drives {
         (0..self.list.len()).find(|&i| Self::number(i) == number as u32)
     }
 
+    /// The disk in a floppy drive, also when it has to wait for Mac OS.
+    pub fn floppy(&self, i: usize) -> Option<&Image> {
+        self.list[i].image.as_ref().or(self.later[i].as_ref())
+    }
+
+    pub fn request(&mut self, r: Request) {
+        self.result = None;
+        self.requests.push_back(r);
+    }
+
     /// The Mac forgot all about its drives.
     pub fn machine_reset(&mut self) {
+        self.requests.clear();
+        self.up = false;
         for d in &mut self.list {
             d.record = 0;
             d.announce = false;
@@ -164,6 +203,10 @@ impl Cpu<Hw> {
 
     /// Insert a floppy in the first or second drive.
     pub fn insert_floppy(&mut self, i: usize, image: Image) {
+        if !self.bus.drives.up && !image.bootable {
+            self.bus.drives.later[i] = Some(image);
+            return;
+        }
         let d = &mut self.bus.drives.list[i];
         d.image = Some(image);
         d.announce = true;
@@ -192,14 +235,29 @@ impl Cpu<Hw> {
             3 => self.disk_control(pb) as u32,
             4 => self.disk_status(pb) as u32,
             5 => {
-                let l = &mut self.bus.drives.list;
-                match l.iter().position(|d| d.announce) {
+                self.bus.drives.up = true;
+                for i in 0..2 {
+                    if let Some(image) = self.bus.drives.later[i].take() {
+                        self.insert_floppy(i, image);
+                    }
+                }
+                let drives = &mut self.bus.drives;
+                match drives.list.iter().position(|d| d.announce) {
                     Some(i) => {
-                        l[i].announce = false;
+                        drives.list[i].announce = false;
                         Drives::number(i)
                     }
-                    None => 0,
+                    None => match drives.requests.pop_front() {
+                        Some(Request::Depth(bits)) => 1 << 16 | bits as u32,
+                        Some(Request::Eject(i)) => 2 << 16 | Drives::number(i),
+                        Some(Request::ShutDown) => 3 << 16,
+                        None => 0,
+                    },
                 }
+            }
+            6 => {
+                self.bus.drives.result = Some(self.d[0] as i16);
+                0
             }
             _ => 0,
         };
@@ -249,6 +307,7 @@ impl Cpu<Hw> {
             }
         }
         self.cycles += words as u64;
+        self.bus.drives.activity += 1;
         self.poke(pb + 40, 4, count);
         self.poke(dce + 16, 4, pos + count);
         0
