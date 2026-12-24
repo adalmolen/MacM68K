@@ -20,7 +20,8 @@ MacM68K comes without software from Apple. You bring two files yourself:
 
 ## Ready to run
 
-There is nothing to install or build.
+There is nothing to install or build. Get the package for your computer from
+the [latest release](https://github.com/adalmolen/MacM68K/releases/latest).
 
 * **macOS** (Apple Silicon and Intel, macOS 11 or newer): unzip
   `macm68k-macos-universal.zip` and drag **MacM68K** to Applications. The app
@@ -147,6 +148,11 @@ and `pkg-config`.
 cargo test --release --no-default-features
 cargo build --release
 ```
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome; see
+[CONTRIBUTING.md](CONTRIBUTING.md). Please never attach ROMs or disk images.
 
 ## Licence
 
