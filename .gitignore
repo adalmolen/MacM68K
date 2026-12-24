@@ -1,0 +1,9 @@
+/target
+# Apple ROMs, system disks and games never belong in this repository
+*.rom
+*.ROM
+*.img
+*.dsk
+*.hda
+*.iso
+*.toast

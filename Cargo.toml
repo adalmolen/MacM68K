@@ -1,0 +1,19 @@
+[package]
+name = "macm68k"
+version = "0.1.0"
+edition = "2024"
+description = "MacM68K: a colour Motorola 68k Macintosh emulator"
+license = "GPL-3.0-only"
+repository = "https://github.com/adalmolen/MacM68K"
+
+[features]
+default = []
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+debug = false
+
+[profile.dev]
+opt-level = 2
