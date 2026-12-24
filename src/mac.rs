@@ -88,6 +88,11 @@ impl Hw {
         }
     }
 
+    /// Input arrived: let the automatic ADB polling look at it soon.
+    pub fn kick_adb(&mut self) {
+        self.schedule();
+    }
+
     fn update_irq(&mut self) {
         self.irq = if self.rbv.irq() {
             2
@@ -364,6 +369,11 @@ impl Mac {
         }
         disk::patch_rom(&mut rom);
         let mut cpu = Cpu::new(Hw::new(rom, ram_mb), Model::M68030);
+        // "WLSC" near the top of memory marks a warm start: the ROM then skips
+        // its slow memory test.
+        let ram = &mut cpu.bus.ram;
+        let at = ram.len() - 0x20;
+        ram[at..at + 4].copy_from_slice(b"WLSC");
         cpu.reset();
         Ok(Mac { cpu, clock: 25_000_000, frac: 0 })
     }
@@ -395,6 +405,41 @@ impl Mac {
         let end = self.cpu.bus.now + ticks;
         while self.cpu.bus.now < end {
             self.step();
+        }
+    }
+
+    /// Size of the picture in pixels.
+    pub fn size(&self) -> (usize, usize) {
+        (WIDTH, HEIGHT)
+    }
+
+    /// Put the pointer at an absolute position, the way the mouse interrupt
+    /// handler does it, so that it follows the pointer of the host exactly.
+    pub fn mouse_to(&mut self, x: i32, y: i32) {
+        let (w, h) = self.size();
+        let (x, y) = (x.clamp(0, w as i32 - 1) as u32, y.clamp(0, h as i32 - 1) as u32);
+        let v = y << 16 | x;
+        // MTemp, RawMouse, then CrsrNew := CrsrCouple
+        self.poke_low(0x828, v);
+        self.poke_low(0x82C, v);
+        if let Some(i) = self.low(0x8CE) {
+            self.cpu.bus.ram[i] = self.cpu.bus.ram[i + 1];
+        }
+    }
+
+    /// Index into RAM of a low memory global.
+    fn low(&mut self, a: u32) -> Option<usize> {
+        let p = self.cpu.peek_addr(a)?;
+        (p < 0x0800_0000).then(|| self.cpu.bus.ram_index(p))
+    }
+
+    pub fn peek_low(&mut self, a: u32) -> u32 {
+        self.low(a).map_or(0, |i| u32::from_be_bytes(self.cpu.bus.ram[i..i + 4].try_into().unwrap()))
+    }
+
+    fn poke_low(&mut self, a: u32, v: u32) {
+        if let Some(i) = self.low(a) {
+            self.cpu.bus.ram[i..i + 4].copy_from_slice(&v.to_be_bytes());
         }
     }
 

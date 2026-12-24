@@ -1,50 +1,43 @@
-use macm68k::{mac::*, png};
+use macm68k::{disk::Image, mac::Mac, script::Script};
 
-fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let rom = std::fs::read(&args[0]).expect("cannot read the ROM");
-    let secs: f64 = args.get(1).map_or(5.0, |s| s.parse().unwrap());
-    let mut m = Mac::new(rom, 32).unwrap_or_else(|e| panic!("{e}"));
-    for f in &args[2.min(args.len())..] {
-        let img = macm68k::disk::Image::open(f.as_ref()).unwrap();
+fn run() -> Result<(), String> {
+    let mut args = std::env::args().skip(1);
+    let (mut rom, mut disks, mut at) = (None, vec![], vec![]);
+    let (mut seconds, mut memory) = (60.0, 32);
+    let mut dump = None;
+    while let Some(a) = args.next() {
+        let mut value = || args.next().ok_or(format!("{a} needs a value"));
+        match a.as_str() {
+            "--rom" => rom = Some(value()?),
+            "--disk" => disks.push(value()?),
+            "--at" => at.push(value()?),
+            "--seconds" => seconds = value()?.parse().map_err(|_| "bad number of seconds")?,
+            "--memory" => memory = value()?.parse().map_err(|_| "bad amount of memory")?,
+            "--dump" => dump = Some(value()?),
+            _ => return Err(format!("unknown option {a}")),
+        }
+    }
+    let rom = rom.ok_or("--rom FILE is missing")?;
+    let rom = std::fs::read(&rom).map_err(|e| format!("Cannot read {rom}: {e}"))?;
+    let mut m = Mac::new(rom, memory)?;
+    for d in &disks {
+        let img = Image::open(d.as_ref())?;
         if img.blocks <= 2880 {
             m.cpu.insert_floppy(0, img);
         } else {
             m.cpu.bus.drives.add_fixed(img);
         }
     }
-    let step = (secs * 783_360.0 / 40.0) as u64;
-    let hist = std::env::var_os("HIST").is_some();
-    let mut ring = vec![];
-    let stop = std::env::var("STOP").map_or(1, |s| u32::from_str_radix(&s, 16).unwrap());
-    for i in 0..40 {
-        if std::env::var_os("RING").is_some() {
-            let end = m.cpu.bus.now + step;
-            while m.cpu.bus.now < end && !m.cpu.halted && m.cpu.pc != stop {
-                if ring.len() == 60 {
-                    ring.remove(0);
-                }
-                ring.push((m.cpu.pc, m.cpu.a, m.cpu.d));
-                m.step();
-            }
-            if m.cpu.halted || m.cpu.pc == stop {
-                for (pc, a, d) in &ring {
-                    println!("{pc:08X} a {} d {}", a.map(|v| format!("{v:X}")).join(" "), d.map(|v| format!("{v:X}")).join(" "));
-                }
-                return;
-            }
-        } else {
-            m.run(step);
-        }
-        let c = &m.cpu;
-        if hist {
-            println!(
-                "{:5.2}s pc {:08X} sr {:04X} a7 {:08X} d0 {:08X} a0 {:08X} irq {} halted {} vbr {:X} tc {:X} mon {:02X}",
-                (i + 1) as f64 * secs / 40.0, c.pc, c.sr(), c.a[7], c.d[0], c.a[0], c.irq, c.halted, c.vbr, c.mmu.tc, c.bus.rbv.monitor
-            );
+    Script::parse(&at)?.run(&mut m, seconds)?;
+    if std::env::var_os("MACM68K_TRACE_PRAM").is_some() {
+        for (i, l) in m.cpu.bus.rtc.pram.chunks(16).enumerate() {
+            println!("pram {:02X}: {l:02X?}", i * 16);
         }
     }
-    if let Ok(f) = std::env::var("DUMP") {
+    let c = &m.cpu;
+    println!("pc {:08X} sr {:04X} a7 {:08X} halted {} time {:.1}s", c.pc, c.sr(), c.a[7], c.halted, c.bus.now as f64 / 783_360.0);
+    if let Some(f) = dump {
+        // Memory as the running program sees it.
         let mut out = vec![0; m.cpu.bus.ram.len()];
         for (i, page) in out.chunks_mut(256).enumerate() {
             if let Some(p) = m.cpu.peek_addr(i as u32 * 256).filter(|p| *p < 0x800_0000) {
@@ -52,9 +45,14 @@ fn main() {
                 page.copy_from_slice(&m.cpu.bus.ram[p..p + 256]);
             }
         }
-        std::fs::write(f, out).unwrap();
+        std::fs::write(f, out).map_err(|e| e.to_string())?;
     }
-    let mut px = vec![];
-    m.screen(&mut px);
-    std::fs::write("/tmp/shot.png", png::encode(&px, WIDTH, HEIGHT)).unwrap();
+    Ok(())
+}
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("macm68k: {e}");
+        std::process::exit(1);
+    }
 }

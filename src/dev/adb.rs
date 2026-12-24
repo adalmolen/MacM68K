@@ -32,8 +32,7 @@ pub struct Adb {
     modifiers: u16,
     /// Last Talk command, repeated by the automatic polling.
     poll: u8,
-    /// A reply collected by the automatic polling waits for the host.
-    polled: bool,
+    trace: bool,
 }
 
 impl Adb {
@@ -54,7 +53,7 @@ impl Adb {
             due: u64::MAX,
             modifiers: 0xFFFF,
             poll: 0x3C,
-            polled: false,
+            trace: std::env::var_os("MACM68K_TRACE_ADB").is_some(),
         }
     }
 
@@ -183,7 +182,6 @@ impl Adb {
                 }
                 self.command = via.sr;
                 self.index = 0;
-                self.polled = false;
                 self.data.clear();
                 match self.command >> 2 & 3 {
                     2 => self.listen = true,
@@ -221,8 +219,11 @@ impl Adb {
                 if self.listen {
                     self.finish_listen();
                 }
-                // Automatic polling; only a reply interrupts the host.
-                self.talk(self.poll);
+                // Automatic polling; only a reply interrupts the host. A reply
+                // the host has not looked at yet comes first.
+                if self.index != 0 || self.data.is_empty() {
+                    self.talk(self.poll);
+                }
                 self.index = 0;
                 if self.data.is_empty() {
                     if self.srq_pending() {
@@ -236,6 +237,9 @@ impl Adb {
                     via.sr = self.poll;
                 }
             }
+        }
+        if self.trace {
+            eprintln!("adb {now}: state {} cmd {:02X} sr {:02X} acr {:02X} int_n {int_n} index {} data {:02X?}", self.state, self.command, via.sr, via.acr, self.index, self.data);
         }
         via.inb = via.inb & !8 | (int_n as u8) << 3;
         via.ifr |= super::via::IRQ_SR;

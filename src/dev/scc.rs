@@ -14,7 +14,7 @@ impl Scc {
         }
         let r = std::mem::take(&mut self.ptr[ch]);
         match r {
-            0 | 4 => 0x44, // transmitter empty and idle
+            0 | 4 => 0x54, // transmitter empty; receiver hunting on an idle line
             1 | 5 => 0x07, // all sent
             2 | 6 => if ch == 1 { self.regs[1][2] } else { self.regs[1][2] | 0x06 },
             12 => self.regs[ch][12],

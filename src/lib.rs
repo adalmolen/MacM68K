@@ -4,3 +4,5 @@ pub mod dev;
 pub mod disk;
 pub mod mac;
 pub mod png;
+pub mod keymap;
+pub mod script;
