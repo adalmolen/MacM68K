@@ -399,6 +399,15 @@ impl<B: Bus> Cpu<B> {
         Ok(v as u16)
     }
 
+    /// Physical address behind a logical one, without side effects.
+    pub fn peek_addr(&mut self, addr: u32) -> Option<u32> {
+        if self.mmu.tc & 0x8000_0000 == 0 {
+            return Some(addr);
+        }
+        let w = self.walk(addr, 5, false, 7, false);
+        (w.status & 0x8400 == 0).then_some(w.phys)
+    }
+
     // ---- exceptions ------------------------------------------------------
 
     fn vector(&mut self, vec: u8) -> R<()> {
