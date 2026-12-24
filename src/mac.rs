@@ -2,7 +2,7 @@
 
 use crate::cpu::{Bus, BusError, Cpu, Model};
 use crate::disk::{self, Drives};
-use crate::dev::{VIA_HZ, adb::Adb, asc, asc::Asc, rbv::Rbv, rtc::Rtc, scc::Scc, scsi::Scsi, via, via::Via};
+use crate::dev::{VIA_HZ, adb::Adb, asc::Asc, rbv::Rbv, rtc::Rtc, scc::Scc, scsi::Scsi, via, via::Via};
 
 pub const WIDTH: usize = 640;
 pub const HEIGHT: usize = 480;
@@ -10,8 +10,13 @@ pub const HEIGHT: usize = 480;
 pub const ROM_ID: u32 = 0x368C_ADFE;
 pub const ROM_SIZE: usize = 0x8_0000;
 
-/// Period of the 60.15 Hz tick interrupt and of the 66.67 Hz video, in VIA ticks.
-const TICK: u64 = VIA_HZ * 100 / 6015;
+// The tick interrupt and the sound chip share one 15.6672 MHz crystal, which
+// gives exactly 370 samples per tick. Sound drivers rely on that ratio.
+/// Period of the 60.147 Hz tick interrupt in VIA ticks.
+const TICK: u64 = 13024;
+/// Five sound samples take this many VIA ticks (22254.5 Hz).
+const FIVE_SAMPLES: u64 = 176;
+/// Period of the 66.67 Hz built-in video.
 const FRAME: u64 = VIA_HZ * 100 / 6667;
 /// Length of the vertical blanking interval.
 const BLANK: u64 = FRAME * 45 / 525;
@@ -141,9 +146,9 @@ impl Hw {
         }
         while now >= self.next_sample {
             self.audio.push(self.asc.sample());
-            self.sample_frac += VIA_HZ;
-            self.next_sample += self.sample_frac / asc::RATE as u64;
-            self.sample_frac %= asc::RATE as u64;
+            self.sample_frac += FIVE_SAMPLES;
+            self.next_sample += self.sample_frac / 5;
+            self.sample_frac %= 5;
             if self.asc.irq {
                 self.asc.irq = false;
                 self.rbv.sound_irq();

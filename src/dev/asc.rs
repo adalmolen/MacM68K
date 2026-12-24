@@ -2,8 +2,8 @@
 
 use std::collections::VecDeque;
 
-/// Output rate of the chip in samples per second.
-pub const RATE: u32 = 22257;
+/// Output rate of the chip in samples per second (22254.5).
+pub const RATE: u32 = 22255;
 
 pub struct Asc {
     fifo: [VecDeque<u8>; 2],

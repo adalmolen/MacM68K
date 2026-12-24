@@ -4,7 +4,7 @@ fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let (mut rom, mut disks, mut at) = (None, vec![], vec![]);
     let (mut seconds, mut memory) = (60.0, 32);
-    let mut dump = None;
+    let (mut dump, mut wav) = (None, None);
     let mut pram = vec![];
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or(format!("{a} needs a value"));
@@ -20,6 +20,7 @@ fn run() -> Result<(), String> {
                 let hex = |s| u8::from_str_radix(s, 16).map_err(|_| format!("bad --pram {v}"));
                 pram.push((hex(a)?, hex(b)?));
             }
+            "--wav" => wav = Some(value()?),
             "--dump" => dump = Some(value()?),
             _ => return Err(format!("unknown option {a}")),
         }
@@ -43,6 +44,20 @@ fn run() -> Result<(), String> {
         for (i, l) in m.cpu.bus.rtc.pram.chunks(16).enumerate() {
             println!("pram {:02X}: {l:02X?}", i * 16);
         }
+    }
+    if let Some(f) = wav {
+        let data = &m.cpu.bus.audio;
+        let rate = macm68k::dev::asc::RATE;
+        let mut w = vec![];
+        w.extend_from_slice(b"RIFF");
+        w.extend_from_slice(&(36 + data.len() as u32 * 4).to_le_bytes());
+        w.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+        w.extend_from_slice(&rate.to_le_bytes());
+        w.extend_from_slice(&(rate * 4).to_le_bytes());
+        w.extend_from_slice(b"\x04\0\x10\0data");
+        w.extend_from_slice(&(data.len() as u32 * 4).to_le_bytes());
+        data.iter().flatten().for_each(|s| w.extend_from_slice(&s.to_le_bytes()));
+        std::fs::write(&f, w).map_err(|e| format!("{f}: {e}"))?;
     }
     let c = &m.cpu;
     println!("pc {:08X} sr {:04X} a7 {:08X} halted {} time {:.1}s", c.pc, c.sr(), c.a[7], c.halted, c.bus.now as f64 / 783_360.0);
