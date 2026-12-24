@@ -258,3 +258,15 @@ fn fpu_movem_and_state_frames() {
     assert_eq!(c.a[7], 0x8000);
     assert_eq!(c.fpu.fp[2].man, 0xC000_0000_0000_0000);
 }
+
+#[test]
+fn time_of_day_after_1993() {
+    // DIVU.W #43200,D0 ; DIVU.W #43201,D1
+    let mut c = machine(&[0x80FC, 43200, 0x82FC, 43201]);
+    let clock = 89_864u32 * 43200 + 12_345;
+    (c.d[0], c.d[1]) = (clock, clock);
+    c.step();
+    c.step();
+    assert_eq!(c.d[0], 12_345 << 16 | (89_864 & 0xFFFF));
+    assert_eq!(c.d[1], clock);
+}

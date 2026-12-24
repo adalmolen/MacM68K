@@ -111,7 +111,7 @@ An image that you may not write to is a locked disk in the Mac.
 | Sound | Apple Sound Chip, with samples and wavetable voices |
 | Disks | Two drives for exchangeable images and two hard disks |
 | Keyboard, mouse | Apple Desktop Bus |
-| Clock | Battery-backed settings; the time comes from your own computer |
+| Clock | Battery-backed settings; the time comes from your own computer. Sierra games that hang on a real Mac with a date after September 1993 keep working |
 
 Not there yet: a CD-ROM drive, a folder shared with your own computer,
 printing and a network.

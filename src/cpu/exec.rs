@@ -1235,6 +1235,13 @@ impl<B: Bus> Cpu<B> {
             // Undefined by the manual; this is what the chips do.
             self.n = true;
             self.z = false;
+            // Sierra games divide the clock by 43200 (half a day) to get the
+            // time. That overflows since September 1993, their time then
+            // stands still and they wait forever. A real Mac has the same
+            // problem; here they get the remainder that they are after.
+            if op & 0xF1FF == 0x80FC && s == 43200 && !self.m000() {
+                self.d[r] = rem << 16 | q & 0xFFFF;
+            }
         } else {
             self.d[r] = rem << 16 | q & 0xFFFF;
             self.n = msb(q, 2);

@@ -23,6 +23,7 @@ Without a window, for testing:
                     depth BITS, eject DRIVE, off
 --wav FILE          record the sound
 --dump FILE         save the memory at the end
+--clock SECONDS     time at the start, counted from 1904
 --pram ADDR=VALUE   change a byte of the parameter RAM
 
 The settings are in the folder MacM68K in your home folder.";
@@ -33,6 +34,7 @@ fn run() -> Result<(), String> {
     let (mut seconds, mut memory) = (60.0, None);
     let (mut dump, mut wav) = (None, None);
     let mut pram = vec![];
+    let mut clock = 0;
     let mut screen: Option<Config> = None;
     let mut headless = !cfg!(feature = "gui");
     let mut floppies = vec![];
@@ -61,6 +63,7 @@ fn run() -> Result<(), String> {
                 let hex = |s| u8::from_str_radix(s, 16).map_err(|_| format!("bad --pram {v}"));
                 pram.push((hex(a)?, hex(b)?));
             }
+            "--clock" => clock = value()?.parse().map_err(|_| "bad time")?,
             "--wav" => wav = Some(value()?),
             "--dump" => dump = Some(value()?),
             "--headless" => headless = true,
@@ -88,6 +91,7 @@ fn run() -> Result<(), String> {
     let rom = rom.ok_or("--rom FILE is missing")?;
     let rom = std::fs::read(&rom).map_err(|e| format!("Cannot read {rom}: {e}"))?;
     let mut m = Mac::new(rom, memory.unwrap_or(32), screen.and_then(|s| s.card()))?;
+    m.cpu.bus.rtc.seconds = clock;
     for (a, b) in pram {
         m.cpu.bus.rtc.pram[a as usize] = b;
     }
