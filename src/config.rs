@@ -1,6 +1,7 @@
 //! Settings file (`macm68k.toml` in the MacM68K folder): a small subset of
 //! TOML with strings, numbers and arrays of strings.
 
+use crate::card::SIZES;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -11,6 +12,9 @@ pub struct Config {
     pub disks: Vec<String>,
     /// Installed memory in MB.
     pub memory_mb: u32,
+    /// Screen of the video card, such as "1024x768"; empty for the built-in
+    /// video of 640x480 in 256 colours.
+    pub screen: String,
     /// Sound volume 0.0 - 1.0.
     pub volume: f32,
     /// Size of the window when it was last closed.
@@ -28,6 +32,7 @@ impl Default for Config {
             rom: String::new(),
             disks: vec![],
             memory_mb: 32,
+            screen: String::new(),
             volume: 0.8,
             window: (960, 756),
             disk_dir: String::new(),
@@ -76,12 +81,21 @@ fn quote(s: &str) -> String {
 }
 
 impl Config {
+    /// Size of the video card's picture, if the card is in use.
+    pub fn card(&self) -> Option<(usize, usize)> {
+        SIZES.into_iter().find(|(w, h)| self.screen == format!("{w}x{h}"))
+    }
+
     fn set(&mut self, key: &str, v: &str) -> Option<()> {
         match key {
             "rom" => self.rom = string(v)?.0,
             "disks" => self.disks = list(v)?,
             "disk_dir" => self.disk_dir = string(v)?.0,
             "memory_mb" => self.memory_mb = v.trim().parse().ok()?,
+            "screen" => {
+                self.screen = string(v)?.0;
+                (self.screen.is_empty() || self.card().is_some()).then_some(())?;
+            }
             "volume" => self.volume = v.trim().parse::<f32>().ok()?.clamp(0.0, 1.0),
             "window_width" => self.window.0 = v.trim().parse().ok()?,
             "window_height" => self.window.1 = v.trim().parse().ok()?,
@@ -108,11 +122,12 @@ impl Config {
     pub fn to_toml(&self) -> String {
         let disks: Vec<_> = self.disks.iter().map(|d| quote(d)).collect();
         format!(
-            "# MacM68K settings\n\nrom = {}\ndisks = [{}]\nmemory_mb = {}\nvolume = {}\n\
+            "# MacM68K settings\n\nrom = {}\ndisks = [{}]\nmemory_mb = {}\nscreen = {}\nvolume = {}\n\
              window_width = {}\nwindow_height = {}\ndisk_dir = {}\n",
             quote(&self.rom),
             disks.join(", "),
             self.memory_mb,
+            quote(&self.screen),
             self.volume,
             self.window.0,
             self.window.1,
@@ -148,6 +163,7 @@ mod tests {
             rom: "C:\\Mac\\\"x\".rom".into(),
             disks: vec!["/a b/c, d].dsk".into(), "e".into()],
             memory_mb: 8,
+            screen: "1024x768".into(),
             volume: 0.5,
             window: (700, 500),
             disk_dir: "/x".into(),

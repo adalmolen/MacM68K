@@ -55,8 +55,20 @@ The bar below the picture shows, from left to right:
 * **F12 menu**: opens the menu, as the F12 key does (Fn+F12 on many Macs).
   The light next to it shows that a disk is in use.
 
-The menu also lets you choose the hard disks, the amount of memory and the
-sound volume, and restart or switch off the Mac.
+The menu also lets you choose the hard disks, the screen, the amount of memory
+and the sound volume, and restart or switch off the Mac.
+
+## A larger screen
+
+For desktop publishing, choose another **Screen** in the menu and restart the
+Mac. The Mac then has a video card instead of its built-in video: 640x480,
+832x624, 1024x768 or 1152x870 pixels in up to 32,768 or 16.7 million colours.
+
+## Memory
+
+Mac OS uses more than 8 MB only when **32-Bit Addressing** is on in the
+control panel Memory. Many games from before 1991, such as Space Quest III, do
+not work with it, so it is off at first.
 
 When you close the window, MacM68K shuts down the Mac properly, so that its
 disks stay in good order. Save your work first: programs are not asked to do
@@ -95,13 +107,14 @@ An image that you may not write to is a locked disk in the Mac.
 | Coprocessor | Motorola 68882, with 80-bit extended precision |
 | Memory | 8, 20, 32, 80 or 128 MB |
 | Video | Built-in video, 640x480 in 2, 4, 16 or 256 colours |
+| Video card | NuBus card of our own design with 4 MB, up to 1152x870 in 16.7 million colours |
 | Sound | Apple Sound Chip, with samples and wavetable voices |
 | Disks | Two drives for exchangeable images and two hard disks |
 | Keyboard, mouse | Apple Desktop Bus |
 | Clock | Battery-backed settings; the time comes from your own computer |
 
-Not there yet: a large screen in millions of colours, a CD-ROM drive, a
-folder shared with your own computer, printing and a network.
+Not there yet: a CD-ROM drive, a folder shared with your own computer,
+printing and a network.
 
 The processor is tested with the SingleStepTests suite for the 68000.
 
@@ -119,6 +132,7 @@ A ROM file in this folder is found automatically.
 
 ```
 macm68k [IMAGE...] [--rom FILE] [--disk IMAGE] [--memory MB]
+        [--screen WxH]
 ```
 
 `IMAGE` goes into a disk drive. `macm68k --help` shows all options, also

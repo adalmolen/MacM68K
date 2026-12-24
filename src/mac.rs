@@ -1,5 +1,6 @@
 //! The Macintosh IIci: address decoding, device timing and the main loop.
 
+use crate::card::{Card, SLOT};
 use crate::cpu::{Bus, BusError, Cpu, Model};
 use crate::disk::{self, Drives};
 use crate::dev::{VIA_HZ, adb::Adb, asc::Asc, rbv::Rbv, rtc::Rtc, scc::Scc, scsi::Scsi, via, via::Via};
@@ -48,11 +49,13 @@ pub struct Hw {
     pub audio: Vec<[i16; 2]>,
     pub irq: u8,
     pub drives: Drives,
+    /// Video card; it takes the place of the built-in video.
+    pub card: Option<Card>,
     pub trace: bool,
 }
 
 impl Hw {
-    fn new(rom: Vec<u8>, ram_mb: u32) -> Self {
+    fn new(rom: Vec<u8>, ram_mb: u32, card: Option<Card>) -> Self {
         // Memory is split over two banks of four equal SIMMs each.
         let (a, b) = match ram_mb {
             0..=8 => (4, 4),
@@ -64,6 +67,10 @@ impl Hw {
         let mut via = Via::default();
         via.ina = 0xC7; // machine identification of the IIci
         via.inb = 0x09;
+        let mut rbv = Rbv::new();
+        if card.is_some() {
+            rbv.sense = 7; // no monitor on the built-in video
+        }
         Hw {
             ram: vec![0; (a + b) << 20],
             bank_a: (a as u32) << 20,
@@ -71,7 +78,7 @@ impl Hw {
             rom,
             overlay: true,
             via,
-            rbv: Rbv::new(),
+            rbv,
             rtc: Rtc::new(),
             adb: Adb::new(),
             asc: Asc::new(),
@@ -89,6 +96,7 @@ impl Hw {
             audio: vec![],
             irq: 0,
             drives: Drives::new(),
+            card,
             trace: std::env::var_os("MACM68K_TRACE_IO").is_some(),
         }
     }
@@ -138,6 +146,9 @@ impl Hw {
             self.next_frame += FRAME;
             self.frames += 1;
             self.rbv.vblank(true);
+            if self.card.as_ref().is_some_and(|c| c.interrupts()) {
+                self.rbv.slot_irq(SLOT as u8 - 9, true);
+            }
             self.blank_end = self.next_frame - FRAME + BLANK;
         }
         if now >= self.blank_end {
@@ -156,6 +167,12 @@ impl Hw {
         }
         self.update_irq();
         self.schedule();
+    }
+
+    /// Interrupt line of the video card.
+    pub fn card_irq(&mut self, on: bool) {
+        self.rbv.slot_irq(SLOT as u8 - 9, on);
+        self.update_irq();
     }
 
     #[inline]
@@ -236,6 +253,7 @@ impl Hw {
                     self.rom[a as usize & (ROM_SIZE - 1)]
                 }
                 5 => self.io_read(a)?,
+                15 if a >> 24 & 15 == SLOT && self.card.is_some() => self.card.as_ref().unwrap().read(a),
                 _ => {
                     if self.trace {
                         eprintln!("read {a:08X}: nothing there");
@@ -260,6 +278,7 @@ impl Hw {
                 }
                 4 => {}
                 5 => self.io_write(a, b)?,
+                15 if a >> 24 & 15 == SLOT && self.card.is_some() => self.card.as_mut().unwrap().write(a, b),
                 _ => {
                     if self.trace {
                         eprintln!("write {a:08X} = {b:02X}: nothing there");
@@ -280,6 +299,9 @@ impl Hw {
         } else if a >> 28 == 4 && !self.overlay {
             let i = a as usize & (ROM_SIZE - 1);
             self.rom.get(i..i + n)
+        } else if a >> 24 == 0xF0 | SLOT {
+            let i = a as usize & 0xFF_FFFF;
+            self.card.as_ref()?.vram.get(i..i + n)
         } else {
             None
         }
@@ -290,6 +312,9 @@ impl Hw {
         if a < 0x0800_0000 - 4 {
             let i = self.ram_index(a);
             self.ram.get_mut(i..i + n)
+        } else if a >> 24 == 0xF0 | SLOT {
+            let i = a as usize & 0xFF_FFFF;
+            self.card.as_mut()?.vram.get_mut(i..i + n)
         } else {
             None
         }
@@ -344,6 +369,9 @@ impl Bus for Hw {
     }
     fn reset(&mut self) {
         self.drives.machine_reset();
+        if let Some(c) = &mut self.card {
+            c.reset();
+        }
         self.overlay = true;
         self.via.ier = 0;
         self.via.ifr = 0;
@@ -376,10 +404,12 @@ pub struct Mac {
 }
 
 impl Mac {
-    pub fn new(mut rom: Vec<u8>, ram_mb: u32) -> Result<Self, String> {
+    /// `screen` is the size of the picture of the video card; without it the
+    /// built-in video is used.
+    pub fn new(mut rom: Vec<u8>, ram_mb: u32, screen: Option<(usize, usize)>) -> Result<Self, String> {
         check_rom(&rom)?;
         disk::patch_rom(&mut rom);
-        let mut cpu = Cpu::new(Hw::new(rom, ram_mb), Model::M68030);
+        let mut cpu = Cpu::new(Hw::new(rom, ram_mb, screen.map(|(w, h)| Card::new(w, h))), Model::M68030);
         // "WLSC" near the top of memory marks a warm start: the ROM then skips
         // its slow memory test.
         let ram = &mut cpu.bus.ram;
@@ -398,7 +428,11 @@ impl Mac {
             if self.cpu.bus.trace {
                 eprintln!("service {n}: d0 {:X} a0 {:X} a1 {:X}", self.cpu.d[0], self.cpu.a[0], self.cpu.a[1]);
             }
-            self.cpu.disk_service(n);
+            if n < 0x10 {
+                self.cpu.disk_service(n);
+            } else {
+                self.cpu.card_service(n);
+            }
         }
         self.frac += (self.cpu.cycles - before) * VIA_HZ;
         if self.frac >= self.clock {
@@ -421,7 +455,13 @@ impl Mac {
 
     /// Size of the picture in pixels.
     pub fn size(&self) -> (usize, usize) {
-        (WIDTH, HEIGHT)
+        self.cpu.bus.card.as_ref().map_or((WIDTH, HEIGHT), |c| (c.width, c.height))
+    }
+
+    /// Bits per pixel.
+    pub fn depth(&self) -> u32 {
+        let b = &self.cpu.bus;
+        b.card.as_ref().map_or(b.rbv.depth(), |c| c.depth())
     }
 
     /// Put the pointer at an absolute position, the way the mouse interrupt
@@ -456,6 +496,9 @@ impl Mac {
 
     pub fn screen(&self, out: &mut Vec<u32>) {
         let b = &self.cpu.bus;
-        b.rbv.render(&b.ram, WIDTH, HEIGHT, out);
+        match &b.card {
+            Some(c) => c.render(out),
+            None => b.rbv.render(&b.ram, WIDTH, HEIGHT, out),
+        }
     }
 }

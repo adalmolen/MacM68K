@@ -169,11 +169,11 @@ impl Drives {
 }
 
 impl Cpu<Hw> {
-    fn poke(&mut self, a: u32, n: u8, v: u32) {
+    pub(crate) fn poke(&mut self, a: u32, n: u8, v: u32) {
         let _ = self.write(a, n, v);
     }
 
-    fn peek(&mut self, a: u32, n: u8) -> u32 {
+    pub(crate) fn peek(&mut self, a: u32, n: u8) -> u32 {
         self.read(a, n).unwrap_or(0)
     }
 

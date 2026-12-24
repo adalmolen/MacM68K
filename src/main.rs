@@ -1,7 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 //! MacM68K: a colour Macintosh with a Motorola 68030.
 
-use macm68k::{disk::Image, mac::Mac, script::Script};
+use macm68k::{config::Config, disk::Image, mac::Mac, script::Script};
 
 const USAGE: &str = "\
 MacM68K, a colour Macintosh with a Motorola 68030
@@ -12,6 +12,8 @@ IMAGE...            disk images for the two floppy drives
 --rom FILE          ROM of a Macintosh IIci
 --disk IMAGE        hard disk image; may be given more than once
 --memory MB         installed memory: 8, 20, 32, 80 or 128
+--screen WxH        video card with 640x480, 832x624, 1024x768 or 1152x870
+                    pixels in up to 16.7 million colours, or \"built-in\"
 
 Without a window, for testing:
 --headless          run and stop by itself
@@ -31,6 +33,7 @@ fn run() -> Result<(), String> {
     let (mut seconds, mut memory) = (60.0, None);
     let (mut dump, mut wav) = (None, None);
     let mut pram = vec![];
+    let mut screen: Option<Config> = None;
     let mut headless = !cfg!(feature = "gui");
     let mut floppies = vec![];
     while let Some(a) = args.next() {
@@ -43,6 +46,15 @@ fn run() -> Result<(), String> {
             "--at" => at.push(value()?),
             "--seconds" => seconds = value()?.parse().map_err(|_| "bad number of seconds")?,
             "--memory" => memory = Some(value()?.parse().map_err(|_| "bad amount of memory")?),
+            "--screen" => {
+                let mut c = Config { screen: value()?, ..Default::default() };
+                if c.screen == "built-in" {
+                    c.screen.clear();
+                } else if c.card().is_none() {
+                    return Err(format!("There is no screen of {}.", c.screen));
+                }
+                screen = Some(c);
+            }
             "--pram" => {
                 let v = value()?;
                 let (a, b) = v.split_once('=').ok_or("--pram needs ADDRESS=VALUE")?;
@@ -62,7 +74,8 @@ fn run() -> Result<(), String> {
     }
     #[cfg(feature = "gui")]
     if !headless {
-        let change = |c: &mut macm68k::config::Config| {
+        let change = |c: &mut Config| {
+            c.screen = screen.map_or(std::mem::take(&mut c.screen), |s| s.screen);
             c.rom = rom.unwrap_or(std::mem::take(&mut c.rom));
             c.memory_mb = memory.unwrap_or(c.memory_mb);
             if !disks.is_empty() {
@@ -74,7 +87,7 @@ fn run() -> Result<(), String> {
     let _ = headless;
     let rom = rom.ok_or("--rom FILE is missing")?;
     let rom = std::fs::read(&rom).map_err(|e| format!("Cannot read {rom}: {e}"))?;
-    let mut m = Mac::new(rom, memory.unwrap_or(32))?;
+    let mut m = Mac::new(rom, memory.unwrap_or(32), screen.and_then(|s| s.card()))?;
     for (a, b) in pram {
         m.cpu.bus.rtc.pram[a as usize] = b;
     }

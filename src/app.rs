@@ -1,6 +1,7 @@
 //! The window: the picture of the Mac with a bar of controls below it, a
 //! menu, and the screen that asks for a ROM and a disk at the first start.
 
+use crate::card::SIZES;
 use crate::config::{Config, MEMORY};
 use crate::dev::VIA_HZ;
 use crate::disk::{Image, Request};
@@ -159,6 +160,7 @@ enum Item {
     Floppy(usize),
     Disk(usize),
     Colours,
+    Screen,
     Memory,
     Volume,
     Rom,
@@ -167,12 +169,13 @@ enum Item {
     Quit,
 }
 
-const MENU: [Item; 11] = [
+const MENU: [Item; 12] = [
     Item::Floppy(0),
     Item::Floppy(1),
     Item::Disk(0),
     Item::Disk(1),
     Item::Colours,
+    Item::Screen,
     Item::Memory,
     Item::Volume,
     Item::Rom,
@@ -183,7 +186,8 @@ const MENU: [Item; 11] = [
 const ROW: usize = 22;
 const MENU_W: usize = 520;
 
-const DEPTHS: [(u32, &str); 4] = [(1, "2"), (2, "4"), (4, "16"), (8, "256")];
+/// Numbers of colours; the last two need the video card.
+const DEPTHS: [(u32, &str); 6] = [(1, "2"), (2, "4"), (4, "16"), (8, "256"), (16, "32768"), (32, "16.7M")];
 
 /// What the bar shows; a change means that it must be drawn again.
 #[derive(Clone, PartialEq, Default)]
@@ -191,6 +195,7 @@ struct Status {
     floppy: [Option<String>; 2],
     on: bool,
     depth: u32,
+    card: bool,
     busy: bool,
 }
 
@@ -227,7 +232,7 @@ impl App {
 
     fn build(&mut self) -> Result<Mac, String> {
         let rom = std::fs::read(&self.cfg.rom).map_err(|e| format!("Cannot read {}: {e}", self.cfg.rom))?;
-        let mut m = Mac::new(rom, self.cfg.memory_mb)?;
+        let mut m = Mac::new(rom, self.cfg.memory_mb, self.cfg.card())?;
         if let Ok(p) = std::fs::read(self.dir.join("pram.bin"))
             && let Ok(p) = p.try_into()
         {
@@ -380,6 +385,10 @@ impl App {
                 Some(d) => format!("Colours: {}", d.1),
                 None => "Colours".into(),
             },
+            Item::Screen => match self.cfg.card() {
+                Some((w, h)) => format!("Screen: {w}x{h}, up to 16.7M colours (video card)"),
+                None => "Screen: 640x480, up to 256 colours (built-in)".into(),
+            },
             Item::Memory => format!("Memory: {} MB", self.cfg.memory_mb),
             Item::Volume => format!("Sound volume: {}%", (self.cfg.volume * 100.0).round()),
             Item::Rom => format!("ROM: {}", short(&file_name(&self.cfg.rom), 40)),
@@ -425,8 +434,17 @@ impl App {
             }
             Item::Colours => {
                 let at = DEPTHS.iter().position(|d| d.0 == self.status.depth).unwrap_or(3) as i32;
-                let d = DEPTHS[(at + step).rem_euclid(DEPTHS.len() as i32) as usize];
+                let n = if self.status.card { 6 } else { 4 };
+                let d = DEPTHS[(at + step).rem_euclid(n) as usize];
                 self.ask(Request::Depth(d.0 as u16));
+            }
+            Item::Screen => {
+                // The built-in video comes before the sizes of the card.
+                let at = self.cfg.card().map_or(0, |s| 1 + SIZES.iter().position(|i| *i == s).unwrap_or(0));
+                let n = (at as i32 + step).rem_euclid(SIZES.len() as i32 + 1) as usize;
+                self.cfg.screen = if n == 0 { String::new() } else { format!("{}x{}", SIZES[n - 1].0, SIZES[n - 1].1) };
+                self.say("The screen changes after a restart.");
+                self.save();
             }
             Item::Memory => {
                 let at = MEMORY.iter().position(|m| *m == self.cfg.memory_mb).unwrap_or(2) as i32;
@@ -475,7 +493,7 @@ impl App {
     fn menu_key(&mut self, k: Key) {
         let Some(at) = self.menu else { return };
         let n = MENU.len();
-        let value = matches!(MENU[at], Item::Colours | Item::Memory | Item::Volume);
+        let value = matches!(MENU[at], Item::Colours | Item::Screen | Item::Memory | Item::Volume);
         match k {
             Key::Up => self.menu = Some((at + n - 1) % n),
             Key::Down => self.menu = Some((at + 1) % n),
@@ -490,7 +508,7 @@ impl App {
     fn choose(&mut self, row: usize) {
         let i = MENU[row];
         // The menu stays open to change a value once more.
-        self.menu = matches!(i, Item::Colours | Item::Memory | Item::Volume).then_some(row);
+        self.menu = matches!(i, Item::Colours | Item::Screen | Item::Memory | Item::Volume).then_some(row);
         self.act(i, 1);
     }
 
@@ -794,7 +812,8 @@ pub fn run(floppies: Vec<PathBuf>, configure: impl FnOnce(&mut Config)) -> Resul
             off = m.cpu.bus.rbv.power_off;
             result = m.cpu.bus.drives.result;
             status.on = true;
-            status.depth = m.cpu.bus.rbv.depth();
+            status.depth = m.depth();
+            status.card = m.cpu.bus.card.is_some();
             for i in 0..2 {
                 status.floppy[i] = m.cpu.bus.drives.floppy(i).map(|i| file_name(&i.path));
             }
