@@ -48,6 +48,9 @@ fn is_control(mode: u8, reg: u8) -> bool {
     matches!(mode, 2 | 5 | 6) || mode == 7 && reg < 4
 }
 
+/// Follows an emulator opcode outside the ROM ("M6").
+const CALL_MARK: u32 = 0x4D36;
+
 impl<B: Bus> Cpu<B> {
     // ---- effective addresses ---------------------------------------------
 
@@ -338,11 +341,18 @@ impl<B: Bus> Cpu<B> {
             0x6 => self.branch(op),
             0x7 => {
                 if op & 0x100 != 0 {
-                    // Not a Motorola instruction: calls from the drivers that
-                    // the emulator placed in the ROM.
-                    if op >> 8 == 0x71 && self.peek_addr(self.ipc).is_some_and(|p| p >> 28 == 4) {
-                        self.service = op as u8;
-                        return Ok(());
+                    // Not a Motorola instruction: calls from the drivers of
+                    // the emulator. Drivers that Mac OS copies to memory
+                    // have a second word to tell them from bad code.
+                    if op >> 8 == 0x71 {
+                        let rom = self.peek_addr(self.ipc).is_some_and(|p| p >> 28 == 4);
+                        if rom || self.read(self.pc, 2)? == CALL_MARK {
+                            if !rom {
+                                self.pc = self.pc.wrapping_add(2);
+                            }
+                            self.service = op as u8;
+                            return Ok(());
+                        }
                     }
                     return Err(ILLEGAL);
                 }

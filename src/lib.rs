@@ -3,6 +3,7 @@
 pub mod app;
 #[cfg(feature = "audio")]
 pub mod audio;
+pub mod card;
 pub mod config;
 pub mod cpu;
 pub mod dev;
